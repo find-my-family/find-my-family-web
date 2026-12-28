@@ -27,6 +27,7 @@ h2 { font-size: 17px; margin: 12px 0 8px; }
 .top { display: flex; align-items: center; gap: 16px; padding: 10px 16px; background: var(--card); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .top .title { font-weight: 700; font-size: 18px; color: var(--text); text-decoration: none; }
 .top nav { display: flex; gap: 4px; }
+#account { overflow-wrap: anywhere; }
 .top nav a { padding: 6px 10px; border-radius: 8px; color: var(--text); text-decoration: none; }
 .top nav a.active { background: var(--bg); font-weight: 600; }
 
@@ -90,5 +91,18 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line
 tr.removed td { color: var(--muted); }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .actions .note { flex-basis: 100%; }
-.flash { padding: 10px 14px; border-radius: 8px; background: #e7f5ea; color: #1b5e20; }
+.older { margin-top: 12px; }
+.cell-label { display: none; }
+/* 後台的名單與紀錄:寬度放不下一整列時,每一列改排成一塊,不用左右捲動。標題列收起來,名單的每一格自己寫出
+   名稱;.line 的那一格自己占一行。 */
+@media (max-width: 880px) {
+  .table-wrap table, .table-wrap tbody { display: block; }
+  .table-wrap thead { display: none; }
+  .table-wrap tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .table-wrap td { display: block; max-width: 100%; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .table-wrap td:empty { display: none; }
+  .table-wrap td.line { flex-basis: 100%; }
+  .cell-label { display: inline; color: var(--muted); }
+}
+.flash { overflow-wrap: anywhere; padding: 10px 14px; border-radius: 8px; background: #e7f5ea; color: #1b5e20; }
 .flash.error { background: #fdecea; color: var(--danger); }

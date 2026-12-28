@@ -2,7 +2,7 @@
 // 關掉分頁、重新整理都還是登入狀態;不用 Google ID token 當長期憑證(它一小時就過期)。
 import { CONFIG } from "./config.js";
 
-const TOKEN_KEY = "find-my-family.token";
+export const TOKEN_KEY = "find-my-family.token";
 
 export function token() {
   try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; }
@@ -20,13 +20,17 @@ export class ApiError extends Error {
   }
 }
 
+// 後端拒絕了帶著通行證的請求時,通知 auth.js 決定接下來顯示什麼。
+let whenRefused = () => {};
+export function onRefused(fn) { whenRefused = fn; }
+
 // Render 免費方案閒置會休眠,喚醒約一分鐘:預設給長一點的時間。
 export async function call(method, path, body, { timeoutMs = 75000, bearer } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   const headers = {};
-  const t = bearer || token();
-  if (t) headers["Authorization"] = "Bearer " + t;
+  const sent = bearer || token();
+  if (sent) headers["Authorization"] = "Bearer " + sent;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   let resp;
   try {
@@ -41,9 +45,14 @@ export async function call(method, path, body, { timeoutMs = 75000, bearer } = {
   let data = {};
   try { data = await resp.json(); } catch (e) { /* 不是 JSON */ }
   if (!resp.ok) {
-    // 401:通行證無效或過期,重新登入才有用;403 重新登入也沒用(不在名單上),不清掉。
-    if (resp.status === 401 && !bearer) setToken(null);
-    throw new ApiError(resp.status, data.code, data.error || `伺服器回應錯誤（${resp.status}）`);
+    const error = new ApiError(resp.status, data.code, data.error || `伺服器回應錯誤（${resp.status}）`);
+    if (!bearer) {
+      // 401:通行證無效或過期,重新登入才有用。只清掉送出去的那一張:慢回來的舊回應,不能把別的分頁剛重新
+      // 登入的通行證清掉。403 重新登入也沒用(不在名單上),不清掉。
+      if (resp.status === 401 && token() === sent) setToken(null);
+      whenRefused(error);
+    }
+    throw error;
   }
   return data;
 }

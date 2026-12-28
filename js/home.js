@@ -3,7 +3,7 @@ import { call } from "./api.js";
 import { signOutEverywhere } from "./auth.js";
 import { createMap, lngLatBounds, personMarker } from "./map.js";
 import { startReporting } from "./reporter.js";
-import { distanceText, el, minutesText, mountShell } from "./shell.js";
+import { JUST_NOW, distanceText, el, minutesText, mountShell } from "./shell.js";
 
 const REFRESH_MS = 60000;
 const $ = (id) => document.getElementById(id);
@@ -14,14 +14,16 @@ mountShell({
     const markers = new Map();
     let fitted = false;
     let timer = null;
+    let latest = 0;   // 最後一次更新的序號:比較慢的舊回應晚回來時丟掉,不蓋掉新的畫面
 
     function describe(p, now) {
       if (p.status === "lost") {
         return p.last_seen_ms ? `失去聯絡（最後連線 ${minutesText(now - p.last_seen_ms)}前）` : "還沒有回報過位置";
       }
       if (!p.location) return "在線上，還沒有位置";
-      const stay = p.stay_since_ms ? `在這裡 ${minutesText(now - p.stay_since_ms)}` : "";
-      return [stay, `位置更新於 ${minutesText(now - p.location.recorded_at_ms)}前`].filter(Boolean).join("・");
+      const [stay, updated] = [p.stay_since_ms, p.location.recorded_at_ms].map((at) => minutesText(now - at));
+      return [stay === JUST_NOW ? "剛到這裡" : `在這裡 ${stay}`,
+        updated === JUST_NOW ? "位置剛剛更新" : `位置更新於 ${updated}前`].join("・");
     }
 
     function render(data) {
@@ -72,9 +74,13 @@ mountShell({
 
     async function refresh() {
       clearTimeout(timer);
+      const mine = ++latest;
       try {
-        render(await call("GET", "/api/v1/family", undefined, { timeoutMs: 75000 }));
+        const data = await call("GET", "/api/v1/family", undefined, { timeoutMs: 75000 });
+        if (mine !== latest) return;
+        render(data);
       } catch (e) {
+        if (mine !== latest) return;
         $("updated").textContent = e.message;
       }
       if (document.visibilityState === "visible") timer = setTimeout(refresh, REFRESH_MS);
@@ -84,7 +90,7 @@ mountShell({
       if (document.visibilityState === "visible") refresh();
       else clearTimeout(timer);
     });
-    $("refresh").onclick = refresh;
+    $("refresh").onclick = () => refresh();
     $("sign-out-all").onclick = async () => {
       if (!confirm("登出你的所有裝置？\n\n包含這個瀏覽器和你的手機。手機會停止回報位置，家人看到的位置不會再更新，直到你在手機上重新登入。")) return;
       const box = $("sign-out-all-error");

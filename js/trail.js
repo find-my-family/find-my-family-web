@@ -16,8 +16,10 @@ function line(coords) {
 mountShell({
   onReady() {
     const map = createMap($("map"));
-    // 樣式載好就能加圖層,不用等所有圖磚下載完("load" 要等圖磚,網路慢時會讓軌跡晚好幾秒才出現)。
-    const mapReady = new Promise((resolve) => map.once("style.load", resolve));
+    // 路線。地圖的樣式載好之前先記在這裡,載不進來時就只是沒有線:文字、停留點與時間軸都不等它。
+    const lines = { full: EMPTY, played: EMPTY };
+    let drawable = false;
+    let latest = 0;   // 最後選的那一位的序號:比較慢的舊回應晚回來時丟掉,不會畫成別人的軌跡
     let trail = null;
     let t = 0;
     let playing = false;
@@ -26,15 +28,21 @@ mountShell({
     const headNode = el("div", { class: "trail-head" });
     const head = plainMarker(headNode);
 
-    mapReady.then(() => {
-      map.addSource("full", { type: "geojson", data: EMPTY });
-      map.addSource("played", { type: "geojson", data: EMPTY });
+    // 樣式載好就能加圖層,不用等所有圖磚下載完("load" 要等圖磚,網路慢時會讓軌跡晚好幾秒才出現)。
+    map.once("style.load", () => {
+      for (const [id, data] of Object.entries(lines)) map.addSource(id, { type: "geojson", data });
       map.addLayer({ id: "full", type: "line", source: "full",
         paint: { "line-color": "#888", "line-width": 3, "line-opacity": 0.35 } });
       map.addLayer({ id: "played", type: "line", source: "played",
         paint: { "line-color": ["get", "color"], "line-width": 5 },
         layout: { "line-cap": "round", "line-join": "round" } });
+      drawable = true;
     });
+
+    function setLine(id, data) {
+      lines[id] = data;
+      if (drawable) map.getSource(id).setData(data);
+    }
 
     function draw() {
       if (!trail) return;
@@ -43,7 +51,7 @@ mountShell({
       const coords = pos ? [...pts.slice(0, pos.index + 1).map((p) => [p.lng, p.lat]), [pos.lng, pos.lat]] : [];
       const played = line(coords);
       for (const f of played.features) f.properties.color = trail.member.color;
-      map.getSource("played")?.setData(played);
+      setLine("played", played);
       if (pos) head.setLngLat([pos.lng, pos.lat]).addTo(map);
       else head.remove();
       $("slider").value = String(t);
@@ -70,23 +78,37 @@ mountShell({
       }
     }
 
-    async function load(memberId) {
+    // 換人的時候先清掉上一個人的:載入失敗時,不能在這個人的名字下面留著別人的軌跡。
+    function clear() {
       setPlaying(false);
+      trail = null;
+      for (const m of stayMarkers) m.remove();
+      stayMarkers = [];
+      head.remove();
+      setLine("full", EMPTY);
+      setLine("played", EMPTY);
+      $("stays").replaceChildren();
+      $("slider").disabled = true;
+      $("clock").textContent = "--:--";
+    }
+
+    async function load(memberId) {
+      const mine = ++latest;
+      clear();
       history.replaceState(null, "", `?member=${memberId}`);
       $("summary").textContent = "載入中…";
       let data;
       try {
         data = await call("GET", `/api/v1/trail/${memberId}`);
       } catch (e) {
-        $("summary").textContent = e.message;
+        if (mine === latest) $("summary").textContent = e.message;
         return;
       }
-      await mapReady;
+      if (mine !== latest) return;
       const pts = data.points;
       trail = { ...data, start: pts.length ? pts[0].recorded_at_ms : data.from_ms, end: data.now_ms };
       headNode.style.setProperty("--person-color", data.member.color);
-      map.getSource("full").setData(line(pts.map((p) => [p.lng, p.lat])));
-      for (const m of stayMarkers) m.remove();
+      setLine("full", line(pts.map((p) => [p.lng, p.lat])));
       stayMarkers = data.stays.map((s) => {
         const node = el("div", { class: "stay-marker", title: "" },
           el("span", { text: `${clockText(s.start_ms)}–${s.ongoing ? "現在" : clockText(s.end_ms)}` }));
@@ -100,7 +122,7 @@ mountShell({
       if (pts.length) map.fitBounds(lngLatBounds(pts), { padding: 60, maxZoom: 16, duration: 0 });
       $("summary").textContent = pts.length
         ? `${pts.length} 個點，移動 ${distanceText(data.distance_m)}，停留 ${data.stays.length} 處`
-        : "過去 24 小時沒有位置紀錄";
+        : data.still_at ? "過去 24 小時沒有移動，一直在這裡" : "過去 24 小時沒有位置紀錄";
       const list = $("stays");
       list.replaceChildren(...data.stays.map((s) => {
         const item = el("li", {},
@@ -110,6 +132,11 @@ mountShell({
         return item;
       }));
       draw();
+      if (data.still_at) {
+        const at = [data.still_at.lng, data.still_at.lat];
+        head.setLngLat(at).addTo(map);
+        map.jumpTo({ center: at, zoom: 15 });
+      }
     }
 
     $("play").onclick = () => setPlaying(!playing);
