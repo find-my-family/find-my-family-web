@@ -60,9 +60,11 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
+export const JUST_NOW = "剛剛";
+
 export function minutesText(ms) {
   const minutes = Math.max(0, Math.round(ms / 60000));
-  if (minutes < 1) return "剛剛";
+  if (minutes < 1) return JUST_NOW;
   if (minutes < 60) return `${minutes} 分鐘`;
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;

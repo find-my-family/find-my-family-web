@@ -51,7 +51,7 @@
           <thead><tr><th>名字</th><th>代表色</th><th>管理員</th><th>狀態</th><th>位置資料（筆）</th><th></th></tr></thead>
           <tbody id="members"></tbody>
         </table>
-        <p class="muted small">移出的家人立刻登出、不能看地圖，位置資料保留到管理員刪除為止；恢復之後要重新登入。使用中的家人只保留 24 小時的位置。</p>
+        <p class="muted small">移出的家人立刻登出、不能看地圖，位置資料保留到管理員刪除為止；恢復之後要重新登入。使用中的家人只保留 24 小時的位置，以及最後在的地方。</p>
       </div>
     </section>
 
@@ -61,6 +61,7 @@
           <thead><tr><th>時間</th><th>管理員</th><th>動作</th><th>對象</th><th>結果</th></tr></thead>
           <tbody id="audit"></tbody>
         </table>
+        <button id="audit-older" class="btn small older" hidden>載入更早的</button>
         <p class="muted small">保留 180 天，不能修改或刪除。</p>
       </div>
     </section>

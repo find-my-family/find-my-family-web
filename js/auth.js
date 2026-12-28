@@ -6,7 +6,7 @@
 //
 // 開頁面時只看 localStorage 裡的通行證,不請 Google 自動登入:Google 的「自動登入」會因為我們控制
 // 不了的原因拒絕,登入狀態不能靠它。
-import { ApiError, call, setToken, token } from "./api.js";
+import { ApiError, TOKEN_KEY, call, onRefused, setToken, token } from "./api.js";
 import { CONFIG } from "./config.js";
 
 const listeners = [];
@@ -24,21 +24,35 @@ export function onAuth(fn) {
   fn(auth);
 }
 
+// 開著的頁面被後端拒絕:通行證失效(登出所有裝置、被移出、過期),或不再是家人、不再是管理員。
+// 不能只顯示訊息,畫面上還留著家人的位置:離開「已登入」,頁面會重新打開,從 start() 重新確認。
+const LOST_ACCESS = ["not_member", "removed", "not_admin"];
+onRefused((e) => {
+  if (auth.state === "signed_in" && (e.status === 401 || LOST_ACCESS.includes(e.code))) set("checking");
+});
+
+// 在別的分頁登出了,這一頁也不能留著家人的位置(key 是 null:整個儲存空間被清掉)。
+addEventListener("storage", (e) => {
+  if ((e.key === TOKEN_KEY || e.key === null) && !token() && auth.state !== "signed_out") set("signed_out");
+});
+
 // 伺服器正在喚醒或啟動(連不上、503)時不算登出:保持「確認中」,隔幾秒再問一次。
 const RETRY_MS = 5000;
 
 async function checkMe() {
+  const asked = token();
   try {
     const data = await call("GET", "/api/v1/me");
+    // 等回答的時候,在別的分頁登出或重新登入了:以現在存著的為準,不把換來的新通行證放回去。
+    if (token() !== asked) return start();
     if (data.renewed) setToken(data.renewed.token);
     set("signed_in", { ...data.member, config: data.config });
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) set("signed_out");
-    else if (e instanceof ApiError && e.status === 403) set("refused", null, e.message);
-    else {
-      set("checking", null, e.message);
-      setTimeout(checkMe, RETRY_MS);
-    }
+    const refused = e instanceof ApiError ? e.status : 0;
+    if (refused === 401 || token() !== asked) return start();
+    if (refused === 403) return set("refused", null, e.message);
+    set("checking", null, e.message);
+    setTimeout(start, RETRY_MS);
   }
 }
 
@@ -47,11 +61,11 @@ async function onCredential(resp) {
   try {
     const data = await call("POST", "/api/v1/session", undefined, { bearer: resp.credential });
     setToken(data.token);
-    await checkMe();
   } catch (e) {
-    setToken(null);
-    set(e.status === 403 ? "refused" : "signed_out", null, e.message);
+    // 存著的通行證不動:這一頁打開之後,別的分頁可能已經登入了。
+    return set(e.status === 403 ? "refused" : "signed_out", null, e.message);
   }
+  await checkMe();
 }
 
 export function signOut() {
